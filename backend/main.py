@@ -1,7 +1,28 @@
+import ipaddress
+import os
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Header
-from pydantic import BaseModel,field_validator
+from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urlparse
+
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover
+    load_dotenv = None
+
+if load_dotenv is not None:
+    load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
+    load_dotenv(Path.cwd() / ".env", override=False)
+
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, field_validator
 
 from modules.dns_module import dns_lookup
 from modules.whois_module import whois_lookup
@@ -19,18 +40,6 @@ from analysis.engine import build_analysis
 from analysis.normalize import normalize
 from monitoring import DEFAULT_DB_PATH, MonitorScheduler, MonitorStore
 from utils.scan_context import ScanContext
-
-
-import ipaddress
-import os
-import sys
-import threading
-import time
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
-from datetime import datetime, timezone
-
-from fastapi import HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 
 SCHEMA_VERSION = "2"
 # Kept below the frontend's 30 s request timeout so a slow collector costs
@@ -74,6 +83,12 @@ async def lifespan(_app):
 app = FastAPI(lifespan=lifespan)
 # uvicorn main:app --reload
 
+_EXTRA_CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("HOSTHUNTER_CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -81,6 +96,7 @@ app.add_middleware(
         "http://127.0.0.1:5173",
         "https://hosthunter-recon.vercel.app",
         "https://hosthunter-biren16s-projects.vercel.app",
+        *_EXTRA_CORS_ORIGINS,
     ],
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["*"],
@@ -216,11 +232,9 @@ class AiChatRequest(BaseModel):
     alerts: list[dict] | None = None
 
 
-@app.get("/")
-def home():
-    return {
-      "message":"Welcome to hosthunter API"
-    }
+@app.get("/health")
+def health():
+    return {"status": "ok", "schema_version": SCHEMA_VERSION}
 
 def _run_collectors(domain):
     """Run every collector in parallel under one scan deadline.
@@ -453,3 +467,55 @@ def ai_chat(
         )
     except AiAssistantError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+RESERVED_FRONTEND_PREFIXES = {"scan", "snapshot", "compare", "monitors", "ai", "health"}
+
+
+def register_frontend_routes(target_app: FastAPI, dist_dir: Path | None = None):
+    if dist_dir is None:
+        configured = os.getenv("HOSTHUNTER_STATIC_DIR", "").strip()
+        dist_dir = Path(configured) if configured else Path(__file__).resolve().parents[1] / "frontend" / "dist"
+
+    index_html = dist_dir / "index.html"
+    if not dist_dir.is_dir() or not index_html.is_file():
+        return
+
+    existing_paths = {getattr(route, "path", None) for route in target_app.routes}
+    assets_dir = dist_dir / "assets"
+    if "/assets" not in existing_paths and assets_dir.is_dir():
+        target_app.mount("/assets", StaticFiles(directory=assets_dir), name="frontend-assets")
+        existing_paths.add("/assets")
+
+    if "/" not in existing_paths:
+        @target_app.get("/", include_in_schema=False)
+        def serve_index():
+            return FileResponse(index_html)
+        existing_paths.add("/")
+
+    for path in sorted(dist_dir.iterdir()):
+        if not path.is_file() or path.name == "index.html":
+            continue
+        route_path = f"/{path.name}"
+        if path.name in RESERVED_FRONTEND_PREFIXES or route_path in existing_paths:
+            continue
+
+        @target_app.get(route_path, include_in_schema=False)
+        def serve_dist_file(file_path: Path = path):
+            return FileResponse(file_path)
+        existing_paths.add(route_path)
+
+
+_configured_static_dir = os.getenv("HOSTHUNTER_STATIC_DIR", "").strip()
+_default_dist_dir = (
+    Path(_configured_static_dir)
+    if _configured_static_dir
+    else Path(__file__).resolve().parents[1] / "frontend" / "dist"
+)
+register_frontend_routes(app, _default_dist_dir)
+
+# Preserve the JSON root greeting when no built frontend bundle is present.
+if "/" not in {getattr(route, "path", None) for route in app.routes}:
+    @app.get("/")
+    def home():
+        return {"message": "Welcome to hosthunter API"}

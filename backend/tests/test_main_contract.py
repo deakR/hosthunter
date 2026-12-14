@@ -245,5 +245,61 @@ class MonitorAndAiEndpointsTests(unittest.TestCase):
         self.assertEqual(ok_chat.json()["reply"], "Verified DNS A.")
 
 
+class HostingContractTests(unittest.TestCase):
+    def test_health_endpoint_returns_ok_and_schema_version(self):
+        client = TestClient(main.app)
+        response = client.get("/health")
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["status"], "ok")
+        self.assertEqual(body["schema_version"], main.SCHEMA_VERSION)
+
+    def test_register_frontend_routes_serves_built_bundle_and_leaves_missing_404(self):
+        from fastapi import FastAPI
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dist_dir = Path(tmp)
+            (dist_dir / "index.html").write_text("<!doctype html><html><body>HostHunter</body></html>", encoding="utf-8")
+            (dist_dir / "favicon.svg").write_text("<svg></svg>", encoding="utf-8")
+            assets_dir = dist_dir / "assets"
+            assets_dir.mkdir()
+            (assets_dir / "app.js").write_text("console.log('ok');", encoding="utf-8")
+
+            fresh_app = FastAPI()
+            main.register_frontend_routes(fresh_app, dist_dir)
+            main.register_frontend_routes(fresh_app, dist_dir)
+
+            client = TestClient(fresh_app)
+            index_res = client.get("/")
+            self.assertEqual(index_res.status_code, 200)
+            self.assertIn("text/html", index_res.headers["content-type"])
+            self.assertIn("HostHunter", index_res.text)
+
+            favicon_res = client.get("/favicon.svg")
+            self.assertEqual(favicon_res.status_code, 200)
+            self.assertIn("<svg>", favicon_res.text)
+
+            asset_res = client.get("/assets/app.js")
+            self.assertEqual(asset_res.status_code, 200)
+            self.assertIn("console.log('ok');", asset_res.text)
+
+            self.assertEqual(client.get("/missing.txt").status_code, 404)
+
+    def test_root_entrypoint_exports_app_and_serves_health(self):
+        import importlib.util
+
+        root_main_path = BACKEND_DIR.parent / "main.py"
+        spec = importlib.util.spec_from_file_location("hosthunter_root_entrypoint_test", root_main_path)
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        self.assertTrue(hasattr(module, "app"))
+        response = TestClient(module.app).get("/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "ok")
+
+
 if __name__ == "__main__":
     unittest.main()

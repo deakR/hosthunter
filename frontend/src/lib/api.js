@@ -1,4 +1,11 @@
-const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+export function resolveApiBase(env = import.meta.env) {
+  const configured = env?.VITE_API_URL?.trim().replace(/\/+$/, "");
+  if (configured) return configured;
+  if (env?.DEV) return "http://127.0.0.1:8000";
+  return "";
+}
+
+const API_BASE = resolveApiBase();
 const SCAN_TIMEOUT_MS = 35_000;
 
 async function requestJson(method, path, { payload, headers = {}, fallbackError, signal } = {}) {
@@ -22,7 +29,7 @@ async function requestJson(method, path, { payload, headers = {}, fallbackError,
 }
 
 export async function scanDomain(domain) {
-  if (import.meta.env.DEV) performance.mark("hosthunter:T1-request-sent");
+  if (import.meta.env?.DEV) performance.mark("hosthunter:T1-request-sent");
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), SCAN_TIMEOUT_MS);
 
@@ -32,7 +39,7 @@ export async function scanDomain(domain) {
       fallbackError: "Scan failed",
       signal: controller.signal,
     });
-    if (import.meta.env.DEV) performance.mark("hosthunter:T2-response-received");
+    if (import.meta.env?.DEV) performance.mark("hosthunter:T2-response-received");
     return data;
   } catch (error) {
     if (error.name === "AbortError") {
