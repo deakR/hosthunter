@@ -23,16 +23,16 @@ export function SubdomainView({ data, error }) {
   const names = Array.isArray(data?.names) ? data.names : [];
   const filteredNames = filterSubdomainNames(names, query);
 
-  if (error && (!data || data.status === "unavailable")) {
+  const statusLabel = getSubdomainStatusLabel(data);
+  const providers = data?.providers ? Object.entries(data.providers) : [];
+  const sourceSummary = data?.source_summary;
+
+  if (error && (!data || (data.status === "unavailable" && providers.length === 0))) {
     return <ModuleShell kicker="Subdomain intelligence" title="Certificate-observed names" desc="Names present in public certificate-transparency records."><ModuleErrorNote error={error} /></ModuleShell>;
   }
   if (!data) {
     return <ModuleShell kicker="Subdomain intelligence" title="Certificate-observed names" desc="Names present in public certificate-transparency records."><EmptyNote desc="Subdomain evidence was not returned." /></ModuleShell>;
   }
-
-  const statusLabel = getSubdomainStatusLabel(data);
-  const providers = data?.providers ? Object.entries(data.providers) : [];
-  const sourceSummary = data?.source_summary;
 
   return (
     <ModuleShell
