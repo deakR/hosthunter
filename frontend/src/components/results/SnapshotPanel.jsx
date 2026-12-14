@@ -140,6 +140,7 @@ export function SnapshotView({
   onBack = null,
   refreshToken = 0,
   onSaveSnapshot = null,
+  onComparisonReady = null,
 }) {
   const [snapshots, setSnapshots] = useState([]);
   const [loadingList, setLoadingList] = useState(true);
@@ -311,6 +312,7 @@ export function SnapshotView({
     try {
       const result = await compareSnapshots(snapshotA, snapshotB);
       setComparison(result);
+      onComparisonReady?.(result);
     } catch (err) {
       setCompareError(err?.message || "Snapshot comparison failed.");
     } finally {

@@ -1,11 +1,14 @@
 const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 const SCAN_TIMEOUT_MS = 35_000;
 
-async function postJson(path, payload, fallbackError, signal) {
+async function requestJson(method, path, { payload, headers = {}, fallbackError, signal } = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    method,
+    headers: {
+      ...(payload !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...headers,
+    },
+    ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
     signal,
   });
   const data = await res.json().catch(() => ({}));
@@ -24,7 +27,11 @@ export async function scanDomain(domain) {
   const timeoutId = window.setTimeout(() => controller.abort(), SCAN_TIMEOUT_MS);
 
   try {
-    const data = await postJson("/scan", { domain }, "Scan failed", controller.signal);
+    const data = await requestJson("POST", "/scan", {
+      payload: { domain },
+      fallbackError: "Scan failed",
+      signal: controller.signal,
+    });
     if (import.meta.env.DEV) performance.mark("hosthunter:T2-response-received");
     return data;
   } catch (error) {
@@ -41,9 +48,53 @@ export async function scanDomain(domain) {
 
 export async function createSnapshot(scan, capturedAt = null) {
   const payload = capturedAt ? { scan, captured_at: capturedAt } : { scan };
-  return postJson("/snapshot", payload, "Snapshot creation failed");
+  return requestJson("POST", "/snapshot", { payload, fallbackError: "Snapshot creation failed" });
 }
 
 export async function compareSnapshots(first, second) {
-  return postJson("/compare", { first, second }, "Snapshot comparison failed");
+  return requestJson("POST", "/compare", { payload: { first, second }, fallbackError: "Snapshot comparison failed" });
+}
+
+export async function fetchMonitors() {
+  return requestJson("GET", "/monitors", { fallbackError: "Failed to load monitors" });
+}
+
+export async function createMonitor(domain, intervalMinutes = 60) {
+  return requestJson("POST", "/monitors", {
+    payload: { domain, interval_minutes: intervalMinutes },
+    fallbackError: "Failed to add monitor",
+  });
+}
+
+export async function deleteMonitor(monitorId) {
+  return requestJson("DELETE", `/monitors/${monitorId}`, { fallbackError: "Failed to remove monitor" });
+}
+
+export async function runMonitorNow(monitorId) {
+  return requestJson("POST", `/monitors/${monitorId}/run`, { fallbackError: "Monitor check failed" });
+}
+
+export async function acknowledgeAlert(alertId) {
+  return requestJson("POST", `/monitors/alerts/${alertId}/ack`, { fallbackError: "Failed to acknowledge alert" });
+}
+
+function geminiHeaders(apiKey) {
+  const clean = String(apiKey || "").trim();
+  return clean ? { "X-Gemini-Api-Key": clean } : {};
+}
+
+export async function summarizeEvidence(scan, { comparison = null, alerts = null, apiKey = "" } = {}) {
+  return requestJson("POST", "/ai/summarize", {
+    payload: { scan, comparison, alerts },
+    headers: geminiHeaders(apiKey),
+    fallbackError: "AI summary failed",
+  });
+}
+
+export async function chatEvidence(scan, messages, { comparison = null, alerts = null, apiKey = "" } = {}) {
+  return requestJson("POST", "/ai/chat", {
+    payload: { scan, messages, comparison, alerts },
+    headers: geminiHeaders(apiKey),
+    fallbackError: "AI chat failed",
+  });
 }

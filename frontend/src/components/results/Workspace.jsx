@@ -10,6 +10,8 @@ import { CdnView } from "./modules/CdnCard";
 import { EmailView } from "./modules/EmailCard";
 import { SubdomainView } from "./modules/SubdomainCard";
 import { SnapshotView } from "./SnapshotPanel";
+import { AiAssistantView } from "./AiAssistantPanel";
+import { MonitorView } from "./MonitorPanel";
 import { createSnapshot } from "../../lib/api";
 import { saveSnapshot } from "../../lib/snapshotStore";
 import { getModuleDirection } from "../../lib/moduleNavigation";
@@ -27,9 +29,12 @@ const NAV = [
   { id: "cdn", label: "CDN" },
   { id: "email", label: "Email Security" },
   { id: "snapshots", label: "Snapshots" },
+  { id: "ai", label: "AI Brief" },
+  { id: "monitoring", label: "Monitoring" },
 ];
 
 const ERROR_KEYS = { tls: "ssl", email: "email_security" };
+const NON_COLLECTOR_IDS = new Set(["overview", "snapshots", "ai", "monitoring"]);
 
 export function Workspace({ data, domain, onHome }) {
   const [active, setActive] = useState("overview");
@@ -38,11 +43,12 @@ export function Workspace({ data, domain, onHome }) {
   const [savedHash, setSavedHash] = useState(null);
   const [snapshotError, setSnapshotError] = useState(null);
   const [snapshotRevision, setSnapshotRevision] = useState(0);
+  const [latestComparison, setLatestComparison] = useState(null);
   const headingRef = useRef(null);
   const errors = data.errors || {};
 
   const moduleStatusById = Object.fromEntries(
-    NAV.filter((item) => item.id !== "overview" && item.id !== "snapshots").map((item) => [
+    NAV.filter((item) => !NON_COLLECTOR_IDS.has(item.id)).map((item) => [
       item.id,
       getModuleEvidenceStatus(data, ERROR_KEYS[item.id] || item.id),
     ]),
@@ -157,7 +163,18 @@ export function Workspace({ data, domain, onHome }) {
                 currentScan={data}
                 refreshToken={snapshotRevision}
                 onSaveSnapshot={handleSaveSnapshot}
+                onComparisonReady={setLatestComparison}
               />
+            )}
+            {active === "ai" && (
+              <AiAssistantView
+                domain={domain}
+                scan={data}
+                comparison={latestComparison}
+              />
+            )}
+            {active === "monitoring" && (
+              <MonitorView defaultDomain={domain} />
             )}
           </div>
 

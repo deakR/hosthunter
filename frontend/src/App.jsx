@@ -4,6 +4,7 @@ import { HeroSearch } from "./components/landing/HeroSearch";
 import { ScanningState } from "./components/scanning/ScanningState";
 import { Workspace } from "./components/results/Workspace";
 import { SnapshotView } from "./components/results/SnapshotPanel";
+import { MonitorView } from "./components/results/MonitorPanel";
 import { scanDomain } from "./lib/api";
 import { formatScanError } from "./lib/overviewInsights";
 
@@ -26,7 +27,7 @@ export default function App() {
   }, []);
 
   useLayoutEffect(() => {
-    if (phase === "results" || phase === "snapshots") {
+    if (phase === "results" || phase === "snapshots" || phase === "monitoring") {
       const resetScroll = () => window.scrollTo({ top: 0, left: 0, behavior: "auto" });
       resetScroll();
       const frame = requestAnimationFrame(resetScroll);
@@ -85,13 +86,21 @@ export default function App() {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   };
 
+  const handleOpenMonitoring = () => {
+    requestIdRef.current += 1;
+    setPhase("monitoring");
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-stone-900">
       <Navbar
         onHome={handleHome}
         onSnapshots={handleOpenSnapshots}
+        onMonitoring={handleOpenMonitoring}
         showNewScan={phase === "results"}
         snapshotsActive={phase === "snapshots"}
+        monitoringActive={phase === "monitoring"}
       />
 
       {phase === "landing" && (
@@ -114,8 +123,14 @@ export default function App() {
         </main>
       )}
 
+      {phase === "monitoring" && (
+        <main className="mx-auto w-full max-w-[1040px] px-6 sm:px-8 pt-8 pb-14">
+          <MonitorView standalone defaultDomain={lastDomain} onBack={handleHome} />
+        </main>
+      )}
+
       <div className="flex-1" />
-      {phase !== "scanning" && <Footer variant={phase === "results" || phase === "snapshots" ? "results" : "default"} />}
+      {phase !== "scanning" && <Footer variant={phase === "results" || phase === "snapshots" || phase === "monitoring" ? "results" : "default"} />}
     </div>
   );
 }

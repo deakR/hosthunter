@@ -1,4 +1,5 @@
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Header
 from pydantic import BaseModel,field_validator
 from urllib.parse import urlparse
 
@@ -12,14 +13,17 @@ from modules.technology_module import technology_lookup
 from modules.cdn_module import cdn_lookup
 from modules.email_security_module import email_security_lookup
 from modules.subdomain_module import subdomain_lookup
+from analysis.ai_assistant import AiAssistantError, chat_evidence, summarize_evidence
 from analysis.compare import compare, make_snapshot
 from analysis.engine import build_analysis
 from analysis.normalize import normalize
+from monitoring import DEFAULT_DB_PATH, MonitorScheduler, MonitorStore
 from utils.scan_context import ScanContext
 
 
 import ipaddress
 import os
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
@@ -46,8 +50,28 @@ TIMED_OUT_RESULTS = {
     "subdomains": {"status": "unavailable", "names": [], "returned_count": 0},
 }
 
+MONITOR_STORE = MonitorStore(os.getenv("HOSTHUNTER_MONITOR_DB_PATH") or DEFAULT_DB_PATH)
+MONITOR_SCHEDULER = MonitorScheduler(
+    MONITOR_STORE,
+    lambda target_domain: scan(ScanRequest(domain=target_domain)),
+)
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(_app):
+    should_run = (
+        os.getenv("HOSTHUNTER_DISABLE_MONITOR_SCHEDULER", "0") != "1"
+        and "unittest" not in sys.modules
+    )
+    if should_run:
+        MONITOR_SCHEDULER.start()
+    try:
+        yield
+    finally:
+        MONITOR_SCHEDULER.stop()
+
+
+app = FastAPI(lifespan=lifespan)
 # uvicorn main:app --reload
 
 app.add_middleware(
@@ -58,7 +82,7 @@ app.add_middleware(
         "https://hosthunter-recon.vercel.app",
         "https://hosthunter-biren16s-projects.vercel.app",
     ],
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -167,6 +191,29 @@ class CompareRequest(BaseModel):
         if not isinstance(categories, dict):
             raise ValueError("Snapshot must include normalized.categories")
         return value
+
+
+class MonitorCreateRequest(BaseModel):
+    domain: str
+    interval_minutes: int = 60
+
+    @field_validator("domain")
+    @classmethod
+    def validate_domain(cls, value):
+        return ScanRequest.validate_domain(value)
+
+
+class AiSummarizeRequest(BaseModel):
+    scan: dict
+    comparison: dict | None = None
+    alerts: list[dict] | None = None
+
+
+class AiChatRequest(BaseModel):
+    scan: dict
+    messages: list[dict]
+    comparison: dict | None = None
+    alerts: list[dict] | None = None
 
 
 @app.get("/")
@@ -337,3 +384,72 @@ def snapshot(request: SnapshotRequest):
 @app.post("/compare")
 def compare_snapshots(request: CompareRequest):
     return compare(request.first, request.second)
+
+
+@app.get("/monitors")
+def list_monitors():
+    return MONITOR_STORE.list_state()
+
+
+@app.post("/monitors")
+def create_monitor(request: MonitorCreateRequest):
+    return MONITOR_STORE.add_monitor(request.domain, interval_minutes=request.interval_minutes)
+
+
+@app.delete("/monitors/{monitor_id}")
+def remove_monitor(monitor_id: str):
+    if not MONITOR_STORE.delete_monitor(monitor_id):
+        raise HTTPException(status_code=404, detail="Monitor not found.")
+    return {"deleted": True, "id": monitor_id}
+
+
+@app.post("/monitors/{monitor_id}/run")
+def run_monitor_now(monitor_id: str):
+    outcome = MONITOR_STORE.run_monitor_check(
+        monitor_id,
+        lambda target_domain: scan(ScanRequest(domain=target_domain)),
+    )
+    if outcome is None:
+        raise HTTPException(status_code=404, detail="Monitor not found.")
+    return outcome
+
+
+@app.post("/monitors/alerts/{alert_id}/ack")
+def acknowledge_monitor_alert(alert_id: str):
+    updated = MONITOR_STORE.acknowledge_alert(alert_id)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Alert not found.")
+    return updated
+
+
+@app.post("/ai/summarize")
+def ai_summarize(
+    request: AiSummarizeRequest,
+    x_gemini_api_key: str | None = Header(default=None),
+):
+    try:
+        return summarize_evidence(
+            request.scan,
+            comparison=request.comparison,
+            alerts=request.alerts,
+            api_key=x_gemini_api_key,
+        )
+    except AiAssistantError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@app.post("/ai/chat")
+def ai_chat(
+    request: AiChatRequest,
+    x_gemini_api_key: str | None = Header(default=None),
+):
+    try:
+        return chat_evidence(
+            request.scan,
+            messages=request.messages,
+            comparison=request.comparison,
+            alerts=request.alerts,
+            api_key=x_gemini_api_key,
+        )
+    except AiAssistantError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

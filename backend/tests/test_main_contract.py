@@ -1,4 +1,5 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -167,6 +168,81 @@ class SnapshotAndCompareEndpointsTests(unittest.TestCase):
         for invalid in invalid_cases:
             bad = self.client.post("/compare", json=invalid)
             self.assertEqual(bad.status_code, 422)
+
+
+class MonitorAndAiEndpointsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.original_store = main.MONITOR_STORE
+        import monitoring
+        main.MONITOR_STORE = monitoring.MonitorStore(Path(self.tmp.name) / "test_monitors.db")
+        self.client = TestClient(main.app)
+
+    def tearDown(self):
+        main.MONITOR_STORE = self.original_store
+        self.tmp.cleanup()
+
+    def test_monitor_crud_and_immediate_check_endpoints(self):
+        created = self.client.post("/monitors", json={"domain": "Example.COM", "interval_minutes": 60})
+        self.assertEqual(created.status_code, 200)
+        monitor = created.json()
+        self.assertEqual(monitor["domain"], "example.com")
+
+        baseline_scan = SnapshotAndCompareEndpointsTests._scan_payload(self, ip="192.0.2.1")
+        with patch("main.scan", return_value=baseline_scan):
+            first_run = self.client.post(f"/monitors/{monitor['id']}/run")
+        self.assertEqual(first_run.status_code, 200)
+        self.assertEqual(first_run.json()["status"], "baseline")
+
+        shifted_scan = SnapshotAndCompareEndpointsTests._scan_payload(self, ip="192.0.2.9")
+        with patch("main.scan", return_value=shifted_scan):
+            second_run = self.client.post(f"/monitors/{monitor['id']}/run")
+        self.assertEqual(second_run.status_code, 200)
+        self.assertEqual(second_run.json()["alert_count"], 1)
+
+        listing = self.client.get("/monitors").json()
+        self.assertEqual(len(listing["monitors"]), 1)
+        self.assertEqual(len(listing["alerts"]), 1)
+        alert_id = listing["alerts"][0]["id"]
+
+        ack = self.client.post(f"/monitors/alerts/{alert_id}/ack")
+        self.assertEqual(ack.status_code, 200)
+        self.assertTrue(ack.json()["acknowledged"])
+
+        deleted = self.client.delete(f"/monitors/{monitor['id']}")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertTrue(deleted.json()["deleted"])
+
+    def test_ai_endpoints_return_actionable_errors_and_grounded_replies(self):
+        scan_payload = SnapshotAndCompareEndpointsTests._scan_payload(self)
+        with patch.dict("os.environ", {}, clear=True):
+            missing = self.client.post("/ai/summarize", json={"scan": scan_payload})
+        self.assertEqual(missing.status_code, 400)
+
+        with patch("main.summarize_evidence", return_value={
+            "model": "gemini-3.5-flash-lite",
+            "headline": "Scan summary",
+            "key_findings": ["IPv4 resolved (dns.A)."],
+            "uncertainty_notes": [],
+            "recommended_checks": [],
+        }) as summ:
+            ok_sum = self.client.post(
+                "/ai/summarize",
+                headers={"X-Gemini-Api-Key": "session-key"},
+                json={"scan": scan_payload},
+            )
+        self.assertEqual(ok_sum.status_code, 200)
+        self.assertEqual(ok_sum.json()["headline"], "Scan summary")
+        self.assertEqual(summ.call_args.kwargs["api_key"], "session-key")
+
+        with patch("main.chat_evidence", return_value={"model": "gemini-3.5-flash-lite", "reply": "Verified DNS A."}):
+            ok_chat = self.client.post(
+                "/ai/chat",
+                headers={"X-Gemini-Api-Key": "session-key"},
+                json={"scan": scan_payload, "messages": [{"role": "user", "content": "What changed?"}]},
+            )
+        self.assertEqual(ok_chat.status_code, 200)
+        self.assertEqual(ok_chat.json()["reply"], "Verified DNS A.")
 
 
 if __name__ == "__main__":
