@@ -18,18 +18,19 @@ HostHunter has a React frontend in `frontend/` and a FastAPI backend in `backend
 
 ## Ownership and invariants
 
-- `backend/main.py` owns the `/scan`, `/snapshot`, and `/compare` schemas, concurrency limits, the 20-second scan deadline, `scan_meta`, and `module_meta`.
+- `backend/main.py` owns the `/scan`, `/snapshot`, `/compare`, `/monitors*`, and `/ai/*` schemas, concurrency limits, the 20-second scan deadline, `scan_meta`, and `module_meta`.
+- `backend/monitoring.py` owns the SQLite watchlist store (`MonitorStore`), background polling (`MonitorScheduler`), and deterministic `evaluate_monitor_diff` `if-else` rules gated on `compare.py`.
+- `backend/analysis/ai_assistant.py` owns compact WHOIS-stripped evidence packaging and Gemini Free Tier calls for `POST /ai/summarize` and `POST /ai/chat`.
 - `backend/utils/scan_context.py` deduplicates domain resolution and website HTTP fetches across parallel collectors in a single scan.
 - `backend/utils/http_client.py` follows HTTP redirects manually, validates each hop against public IP rules, pins the validated IP on the outbound socket, and caps response bodies at `MAX_RESPONSE_BYTES` (2 MiB by default).
-- `backend/modules/` contains the nine independent evidence collectors for DNS, WHOIS, SSL/TLS, IP, Website, Technology, CDN, Email Security, and Subdomains.
+- `backend/modules/` contains the nine independent evidence collectors for DNS, WHOIS, SSL/TLS, IP, Website, Technology, CDN, Email Security, and dual-provider source-tagged Subdomains (`Cert Spotter` and `crt.sh`).
 - `backend/analysis/engine.py` owns the deterministic cross-module analysis rules and must not perform network I/O.
 - `backend/analysis/normalize.py` maps raw scan payloads into canonical, status-tagged fields under `infrastructure`.
 - `backend/analysis/compare.py` creates versioned snapshots with `make_snapshot` and runs local, network-free same-domain diffs with `compare`.
-- `eval/` holds repeatable domain lists, scan runners, and comparison scripts used to measure latency, partial-failure behavior, and collector output.
-- `frontend/src/lib/api.js` owns request transport and the 35-second client timeout.
-- `frontend/src/App.jsx` owns landing, scanning, and results phase transitions.
-- `frontend/src/components/results/` renders returned orientation, module evidence, and raw-response disclosure without inventing backend fields or conclusions.
-- `frontend/src/lib/snapshotStore.js` and `frontend/src/components/results/SnapshotPanel.jsx` persist snapshots locally in browser `IndexedDB` and render `/compare` diffs without server-side history storage.
+- `eval/` holds repeatable domain lists, scan runners, AI false-claim evaluation (`ai_eval.py`), dual-CT coverage scripts (`ct_eval.py`), and comparison scripts (`compare_eval.py`).
+- `frontend/src/lib/api.js` owns request transport and the 35-second scan timeout.
+- `frontend/src/App.jsx` owns landing, scanning, results, standalone snapshots, and standalone monitoring phase transitions.
+- `frontend/src/components/results/` renders returned orientation, module evidence, `SnapshotPanel.jsx` (`IndexedDB` + `/compare`), `AiAssistantPanel.jsx` (`/ai/*`), `MonitorPanel.jsx` (`/monitors*`), and raw-response disclosure without inventing backend fields or conclusions.
 
 ## Evidence semantics
 

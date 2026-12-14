@@ -17,7 +17,7 @@ Each investigation requests nine independent sources of public domain intelligen
 6. **Technology.** Observable server, framework, CMS, frontend, and platform signals inferred from headers and markup.
 7. **CDN.** Resolved-address and provider signals for known CDN infrastructure.
 8. **Email security.** Published SPF and DMARC records, plus DKIM discovery through supported common selectors.
-9. **Subdomains.** Hostnames observed in public certificate-transparency records, with wildcard and certificate-validity evidence.
+9. **Subdomains.** Hostnames observed across public certificate-transparency sources (`Cert Spotter` and `crt.sh`), with per-provider captures, source tags, wildcard state, and certificate-validity evidence.
 
 HostHunter does not exploit, intrude on, or actively probe a target. A failed lookup does not erase successful module results. Unavailable, unknown, and not-detected states remain distinct from confirmed absence.
 
@@ -37,10 +37,11 @@ The frontend never changes the backend response schema to fit presentation examp
 HostHunter/
 ├── backend/
 │   ├── main.py
+│   ├── monitoring.py         # SQLite watchlist, scheduler, and deterministic drift rules
 │   ├── requirements.txt
 │   ├── .env.example          # Safe template for optional backend variables
-│   ├── analysis/             # Cross-module analysis, normalization, and comparison
-│   ├── data/                 # CDN/IP range data
+│   ├── analysis/             # Cross-module rules, normalization, compare, and AI brief helper
+│   ├── data/                 # CDN/IP range data and optional local monitoring SQLite DB
 │   ├── modules/              # Nine passive intelligence modules
 │   ├── tests/                # Unit and contract tests (mocked, no network I/O)
 │   └── utils/                # Shared scan context, redirect-safe HTTP, and IP checks
@@ -74,16 +75,16 @@ HostHunter/
 ### 1. Start the API
 
 ```bash
-git clone https://github.com/biren16/hosthunter.git
+git clone https://github.com/deakR/hosthunter.git
 cd hosthunter/backend
 
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Optional: enables IP metadata enrichment where configured
+# Optional: enables IP enrichment, Cert Spotter quota, or Gemini AI Brief
 cp .env.example .env
-# Edit .env and add IPINFO_TOKEN only if enrichment is needed.
+# Optional variables: IPINFO_TOKEN, CERTSPOTTER_API_KEY, GEMINI_API_KEY, HOSTHUNTER_MONITOR_DB_PATH
 
 uvicorn main:app --reload
 ```
@@ -161,17 +162,30 @@ Example shape:
 }
 ```
 
-Subdomain results come from Cert Spotter's certificate-transparency index. They describe certificate-observed names and do not prove that a hostname currently resolves, is reachable, or remains controlled by the domain owner. `CERTSPOTTER_API_KEY` is optional for local evaluation. Provider rate limits and failures remain explicit in `subdomains`, `module_meta`, and `errors`.
+Subdomain results come concurrently from Cert Spotter and `crt.sh`, keeping independent provider statuses and per-hostname provenance tags (`sources`). They describe certificate-observed names and do not prove that a hostname currently resolves, is reachable, or remains controlled by the domain owner. `CERTSPOTTER_API_KEY` is optional for local evaluation. Provider rate limits and failures remain explicit in `subdomains`, `module_meta`, and `errors`.
 
 Individual module fields vary with the evidence returned by the source. The backend is the source of truth for the response contract.
 
 ### `POST /snapshot`
 
-Accepts `{ "scan": <scan_response>, "captured_at": "<optional UTC ISO>" }` and returns a versioned snapshot object with `content_hash`, `normalized`, and `raw`. Snapshots are stored locally in the user's browser (`IndexedDB`) rather than on the backend.
+Accepts `{ "scan": <scan_response>, "captured_at": "<optional UTC ISO>" }` and returns a versioned snapshot object with `content_hash`, `normalized`, and `raw`. Interactive ad-hoc snapshots are stored locally in the user's browser (`IndexedDB`) rather than requiring a remote database.
 
 ### `POST /compare`
 
 Accepts `{ "first": <snapshot>, "second": <snapshot> }` and runs `backend/analysis/compare.py` locally with zero network requests, returning category states (`unchanged`, `changed`, `partially_comparable`, `unavailable`) and per-field status-aware diffs.
+
+### Monitoring routes (`/monitors`)
+
+- `GET /monitors` returns watched domains, open and acknowledged drift alerts, and recent check logs from local SQLite (`HOSTHUNTER_MONITOR_DB_PATH`, defaulting to `backend/data/monitoring.db`).
+- `POST /monitors` adds or updates `{ "domain": "example.com", "interval_minutes": 60 }`.
+- `POST /monitors/{monitor_id}/run` executes an immediate scan + `make_snapshot` + `evaluate_monitor_diff` check using deterministic `if-else` rules over `compare.py` (`DMARC`, nameservers, TLS certificate change/expiry, and non-churn routing alerts while withholding incomplete lookups and suppressing Cloudflare edge IP churn).
+- `POST /monitors/alerts/{alert_id}/ack` acknowledges an alert; `DELETE /monitors/{monitor_id}` deletes a watched domain and its history.
+
+### Evidence-gated AI routes (`/ai/summarize` and `/ai/chat`)
+
+- `POST /ai/summarize` accepts `{ "scan": <scan>, "comparison": <optional compare>, "alerts": <optional alerts> }` and returns a structured brief via Gemini Free Tier (`gemini-3.5-flash-lite` at temperature `0.0`).
+- `POST /ai/chat` accepts `{ "scan": <scan>, "messages": [...], "comparison": <optional>, "alerts": <optional> }` for grounded follow-up Q&A.
+- Both routes omit raw `WHOIS`, preserve `unavailable` / `partial` / `Unknown` non-claims, and read `GEMINI_API_KEY` from the backend environment or an optional `X-Gemini-Api-Key` session header.
 
 ## Development checks
 
