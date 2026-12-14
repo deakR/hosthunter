@@ -31,6 +31,11 @@ coverage/
 *.coverage
 *.log
 
+# SQLite monitor store
+backend/data/*.db
+backend/data/*.db-wal
+backend/data/*.db-shm
+
 # Local AI-agent tooling and caches
 .agent/
 .agents/
