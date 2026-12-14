@@ -15,7 +15,8 @@ class ScanContext:
 
     def __init__(self, domain):
         self.domain = domain
-        self._lock = threading.Lock()
+        # Reentrant because fetch() resolves public_addresses() inside _memoized.
+        self._lock = threading.RLock()
         self._resolution = None
         self._fetch = None
 
@@ -51,4 +52,7 @@ class ScanContext:
         return public
 
     def fetch(self):
-        return self._memoized("_fetch", lambda: fetch_http(self.domain))
+        return self._memoized(
+            "_fetch",
+            lambda: fetch_http(self.domain, public_ips=self.public_addresses()),
+        )

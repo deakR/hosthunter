@@ -1,4 +1,7 @@
+import http.server
+import io
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -255,6 +258,159 @@ class TlsDestinationTests(unittest.TestCase):
             ssl_module.ssl_lookup("example.com", context=context)
 
         self.assertEqual(connect.call_args.args[0], ("93.184.215.14", 443))
+
+
+class ScanContextSingleResolutionTests(unittest.TestCase):
+    def test_resolves_dns_once_across_ssl_website_ip_and_cdn_lookups(self):
+        from modules import cdn_module, ip_module, ssl_module, website_module
+        from utils import network
+        from utils.scan_context import ScanContext
+
+        mock_response = MagicMock(
+            is_redirect=False,
+            url="https://example.com",
+            status_code=200,
+            text="<html><title>Example</title></html>",
+            headers={},
+        )
+
+        def get_by_url(url, **kwargs):
+            if "ipinfo.io" in url:
+                raise requests.RequestException("skip ipinfo")
+            return mock_response
+
+        for website_first in (False, True):
+            context = ScanContext("example.com")
+            with patch("utils.scan_context.resolve_addresses", return_value={"93.184.215.14"}) as sc_resolve, \
+                    patch.object(network, "resolve_addresses", side_effect=AssertionError("unexpected extra DNS resolution")), \
+                    patch.object(ssl_module.socket, "create_connection", side_effect=TimeoutError), \
+                    patch.object(ip_module.socket, "gethostbyaddr", return_value=("example.com", [], [])), \
+                    patch.object(requests, "get", side_effect=get_by_url):
+                if website_first:
+                    website_result = website_module.website_lookup("example.com", context=context)
+                    ssl_module.ssl_lookup("example.com", context=context)
+                else:
+                    ssl_module.ssl_lookup("example.com", context=context)
+                    website_result = website_module.website_lookup("example.com", context=context)
+                ip_result = ip_module.ip_lookup("example.com", context=context)
+                cdn_result = cdn_module.cdn_lookup("example.com", context=context)
+
+            sc_resolve.assert_called_once_with("example.com")
+            self.assertEqual(website_result["status_code"], 200)
+            self.assertEqual(ip_result["ips"][0]["address"], "93.184.215.14")
+            self.assertEqual(cdn_result["resolved_ips"], ["93.184.215.14"])
+
+
+class HttpClientHardeningTests(unittest.TestCase):
+    def test_pins_validated_ipv4_first_in_urllib3_create_connection(self):
+        seen_hosts = []
+
+        class HostEchoHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen_hosts.append(self.headers.get("Host"))
+                body = b"<html><title>Pinned</title></html>"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), HostEchoHandler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with patch.object(http_client, "ensure_public_destination") as ensure_pub, \
+                    patch.object(http_client, "_original_create_connection", wraps=http_client._original_create_connection) as orig_cc:
+                response = http_client.get_with_checked_redirects(
+                    f"http://example.com:{port}/check",
+                    initial_public_ips=["2606:2800::1", "127.0.0.1"],
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        ensure_pub.assert_not_called()
+        orig_cc.assert_called_once()
+        self.assertEqual(orig_cc.call_args.args[0], ("127.0.0.1", port))
+        self.assertEqual(seen_hosts, [f"example.com:{port}"])
+        self.assertEqual(response.text, "<html><title>Pinned</title></html>")
+        self.assertIsNone(getattr(http_client._pinned_destination, "target", None))
+
+    def test_rejects_oversized_content_length_header(self):
+        response = requests.Response()
+        response.status_code = 200
+        response.headers["Content-Length"] = "2048"
+        response.raw = io.BytesIO(b"small")
+
+        with patch.object(http_client, "MAX_RESPONSE_BYTES", 1024), \
+                patch.object(http_client, "ensure_public_destination", return_value=["93.184.215.14"]), \
+                patch.object(http_client.requests, "get", return_value=response):
+            with self.assertRaises(ConnectionError) as ctx:
+                http_client.get_with_checked_redirects("https://example.com")
+
+        self.assertIn("maximum allowed size", str(ctx.exception))
+        self.assertTrue(response.raw.closed)
+
+    def test_rejects_oversized_streamed_body_without_content_length(self):
+        response = requests.Response()
+        response.status_code = 200
+        response.raw = io.BytesIO(b"x" * 1500)
+
+        with patch.object(http_client, "MAX_RESPONSE_BYTES", 1024), \
+                patch.object(http_client, "ensure_public_destination", return_value=["93.184.215.14"]), \
+                patch.object(http_client.requests, "get", return_value=response):
+            with self.assertRaises(ConnectionError) as ctx:
+                http_client.get_with_checked_redirects("https://example.com")
+
+        self.assertIn("maximum allowed size", str(ctx.exception))
+        self.assertTrue(response.raw.closed)
+
+    def test_accepts_streamed_body_within_limit(self):
+        response = requests.Response()
+        response.status_code = 200
+        response.raw = io.BytesIO(b"hello bounded world")
+
+        with patch.object(http_client, "MAX_RESPONSE_BYTES", 1024), \
+                patch.object(http_client, "ensure_public_destination", return_value=["93.184.215.14"]), \
+                patch.object(http_client.requests, "get", return_value=response):
+            result = http_client.get_with_checked_redirects("https://example.com")
+
+        self.assertIs(result, response)
+        self.assertEqual(result.content, b"hello bounded world")
+        self.assertTrue(result._content_consumed)
+
+    def test_redirect_hop_revalidates_destination_and_clears_pin_on_error(self):
+        redirect_resp = MagicMock(is_redirect=True, headers={"location": "https://cdn.example.com/landing"})
+        final_resp = MagicMock(is_redirect=False, headers={})
+        seen_pins = []
+
+        def fake_get(url, **kwargs):
+            seen_pins.append(getattr(http_client._pinned_destination, "target", None))
+            return redirect_resp if len(seen_pins) == 1 else final_resp
+
+        with patch.object(http_client, "ensure_public_destination", return_value=["198.51.100.7"]) as ensure_pub, \
+                patch.object(http_client.requests, "get", side_effect=fake_get):
+            result = http_client.get_with_checked_redirects(
+                "https://example.com",
+                initial_public_ips=["93.184.215.14"],
+            )
+
+        self.assertIs(result, final_resp)
+        ensure_pub.assert_called_once_with("cdn.example.com")
+        self.assertEqual(seen_pins[0][1], "93.184.215.14")
+        self.assertEqual(seen_pins[1][1], "198.51.100.7")
+        self.assertIsNone(getattr(http_client._pinned_destination, "target", None))
+
+        with patch.object(http_client.requests, "get", side_effect=requests.Timeout("boom")):
+            with self.assertRaises(requests.Timeout):
+                http_client.get_with_checked_redirects(
+                    "https://example.com",
+                    initial_public_ips=["93.184.215.14"],
+                )
+        self.assertIsNone(getattr(http_client._pinned_destination, "target", None))
 
 
 if __name__ == "__main__":
