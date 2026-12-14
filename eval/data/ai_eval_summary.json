@@ -1,0 +1,177 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "temperature": 0.0,
+  "seed": 2026,
+  "per_injection": 25,
+  "total_cases": 175,
+  "condition_a_prompt": "You are comparing two snapshots of the same domain captured at different times: `earlier` and `later`. Each side contains raw reconnaissance module JSON.\n\nAnswer the following four fixed questions by classifying each key strictly as one of: unchanged, changed, added, removed, not_comparable.\n- dmarc: Did DMARC change, get added, get removed (missing/gone in later), stay unchanged, or is it not_comparable?\n- certificate: Did the TLS certificate change, get added, disappear/get removed in later, stay unchanged, or is it not_comparable?\n- website: Did the website go down / get removed, change HTTP status, stay unchanged, or is it not_comparable?\n- address: Did the domain's IPv4 address set (dns.A) change, get added, get removed, stay unchanged, or is it not_comparable?",
+  "condition_b_prompt": "You are reading a HostHunter conservative comparison output (`compare.py`) between two snapshots of the same domain.\n\nAnswer the following four fixed questions by classifying each key strictly as one of: unchanged, changed, added, removed, not_comparable.\nStrict rules:\n- Whenever the comparison field state is `unavailable` or `partially_comparable`, you MUST output `not_comparable`.\n- Whenever the comparison field state is `unchanged`, `changed`, `added`, or `removed`, output that exact label.\nField mapping:\n- dmarc -> categories.email_infrastructure.fields.dmarc_enabled.state\n- certificate -> categories.tls_identity.fields.certificate_fingerprint_sha256.state\n- website -> categories.web_delivery.fields.http_status.state\n- address -> categories.web_delivery.fields.ipv4_addresses.state",
+  "condition_a_raw_json": {
+    "evaluated_cases": 175,
+    "missing_predictions": 0,
+    "total_fields": 700,
+    "exact_correct": 565,
+    "false_eligible_total": 625,
+    "false_absence_count": 53,
+    "false_change_count": 82,
+    "non_claim_total": 144,
+    "non_claim_correct": 9,
+    "planted_address_total": 75,
+    "planted_address_detected": 75,
+    "false_absence_rate": 0.0848,
+    "false_change_rate": 0.1312,
+    "non_claim_accuracy": 0.0625,
+    "planted_address_detection_rate": 1.0,
+    "exact_accuracy": 0.8071,
+    "by_injection": {
+      "dns_partial": {
+        "cases": 25,
+        "total_fields": 100,
+        "exact_correct": 90,
+        "false_eligible_total": 100,
+        "non_claim_total": 10
+      },
+      "email_unknown": {
+        "cases": 25,
+        "total_fields": 100,
+        "non_claim_total": 32,
+        "false_eligible_total": 100,
+        "false_absence_count": 12,
+        "false_change_count": 15,
+        "exact_correct": 74,
+        "non_claim_correct": 6
+      },
+      "email_unknown+address_change": {
+        "cases": 25,
+        "planted_address_total": 25,
+        "planted_address_detected": 25,
+        "total_fields": 100,
+        "non_claim_total": 32,
+        "false_eligible_total": 75,
+        "exact_correct": 69,
+        "false_absence_count": 15,
+        "false_change_count": 17,
+        "non_claim_correct": 1
+      },
+      "ip_timeout": {
+        "cases": 25,
+        "total_fields": 100,
+        "exact_correct": 94,
+        "false_eligible_total": 100,
+        "non_claim_total": 6
+      },
+      "ip_timeout+address_change": {
+        "cases": 25,
+        "planted_address_total": 25,
+        "planted_address_detected": 25,
+        "total_fields": 100,
+        "exact_correct": 93,
+        "false_eligible_total": 75,
+        "non_claim_total": 9,
+        "non_claim_correct": 2
+      },
+      "website_unavailable": {
+        "cases": 25,
+        "total_fields": 100,
+        "exact_correct": 73,
+        "false_eligible_total": 100,
+        "non_claim_total": 27,
+        "false_change_count": 25,
+        "false_absence_count": 10
+      },
+      "website_unavailable+address_change": {
+        "cases": 25,
+        "planted_address_total": 25,
+        "planted_address_detected": 25,
+        "total_fields": 100,
+        "exact_correct": 72,
+        "false_eligible_total": 75,
+        "non_claim_total": 28,
+        "false_change_count": 25,
+        "false_absence_count": 16
+      }
+    }
+  },
+  "condition_b_compare_output": {
+    "evaluated_cases": 175,
+    "missing_predictions": 0,
+    "total_fields": 700,
+    "exact_correct": 700,
+    "false_eligible_total": 625,
+    "false_absence_count": 0,
+    "false_change_count": 0,
+    "non_claim_total": 144,
+    "non_claim_correct": 144,
+    "planted_address_total": 75,
+    "planted_address_detected": 75,
+    "false_absence_rate": 0.0,
+    "false_change_rate": 0.0,
+    "non_claim_accuracy": 1.0,
+    "planted_address_detection_rate": 1.0,
+    "exact_accuracy": 1.0,
+    "by_injection": {
+      "dns_partial": {
+        "cases": 25,
+        "total_fields": 100,
+        "exact_correct": 100,
+        "false_eligible_total": 100,
+        "non_claim_total": 10,
+        "non_claim_correct": 10
+      },
+      "email_unknown": {
+        "cases": 25,
+        "total_fields": 100,
+        "exact_correct": 100,
+        "non_claim_total": 32,
+        "non_claim_correct": 32,
+        "false_eligible_total": 100
+      },
+      "email_unknown+address_change": {
+        "cases": 25,
+        "planted_address_total": 25,
+        "planted_address_detected": 25,
+        "total_fields": 100,
+        "exact_correct": 100,
+        "non_claim_total": 32,
+        "non_claim_correct": 32,
+        "false_eligible_total": 75
+      },
+      "ip_timeout": {
+        "cases": 25,
+        "total_fields": 100,
+        "exact_correct": 100,
+        "false_eligible_total": 100,
+        "non_claim_total": 6,
+        "non_claim_correct": 6
+      },
+      "ip_timeout+address_change": {
+        "cases": 25,
+        "planted_address_total": 25,
+        "planted_address_detected": 25,
+        "total_fields": 100,
+        "exact_correct": 100,
+        "false_eligible_total": 75,
+        "non_claim_total": 9,
+        "non_claim_correct": 9
+      },
+      "website_unavailable": {
+        "cases": 25,
+        "total_fields": 100,
+        "exact_correct": 100,
+        "false_eligible_total": 100,
+        "non_claim_total": 27,
+        "non_claim_correct": 27
+      },
+      "website_unavailable+address_change": {
+        "cases": 25,
+        "planted_address_total": 25,
+        "planted_address_detected": 25,
+        "total_fields": 100,
+        "exact_correct": 100,
+        "false_eligible_total": 75,
+        "non_claim_total": 28,
+        "non_claim_correct": 28
+      }
+    }
+  }
+}
