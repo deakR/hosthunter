@@ -3,11 +3,12 @@ import { Navbar, Footer } from "./components/layout/Navbar";
 import { HeroSearch } from "./components/landing/HeroSearch";
 import { ScanningState } from "./components/scanning/ScanningState";
 import { Workspace } from "./components/results/Workspace";
+import { SnapshotView } from "./components/results/SnapshotPanel";
 import { scanDomain } from "./lib/api";
 import { formatScanError } from "./lib/overviewInsights";
 
 export default function App() {
-  const [phase, setPhase] = useState("landing"); // landing | scanning | results
+  const [phase, setPhase] = useState("landing");
   const [domain, setDomain] = useState("");
   const [result, setResult] = useState(null);
   const [scanError, setScanError] = useState(null);
@@ -25,7 +26,7 @@ export default function App() {
   }, []);
 
   useLayoutEffect(() => {
-    if (phase === "results") {
+    if (phase === "results" || phase === "snapshots") {
       const resetScroll = () => window.scrollTo({ top: 0, left: 0, behavior: "auto" });
       resetScroll();
       const frame = requestAnimationFrame(resetScroll);
@@ -78,9 +79,20 @@ export default function App() {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   };
 
+  const handleOpenSnapshots = () => {
+    requestIdRef.current += 1;
+    setPhase("snapshots");
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-stone-900">
-      <Navbar onHome={handleHome} showNewScan={phase === "results"} />
+      <Navbar
+        onHome={handleHome}
+        onSnapshots={handleOpenSnapshots}
+        showNewScan={phase === "results"}
+        snapshotsActive={phase === "snapshots"}
+      />
 
       {phase === "landing" && (
         <>
@@ -96,8 +108,14 @@ export default function App() {
         </>
       )}
 
+      {phase === "snapshots" && (
+        <main className="mx-auto w-full max-w-[1040px] px-6 sm:px-8 pt-8 pb-14">
+          <SnapshotView standalone onBack={handleHome} />
+        </main>
+      )}
+
       <div className="flex-1" />
-      {phase !== "scanning" && <Footer variant={phase === "results" ? "results" : "default"} />}
+      {phase !== "scanning" && <Footer variant={phase === "results" || phase === "snapshots" ? "results" : "default"} />}
     </div>
   );
 }

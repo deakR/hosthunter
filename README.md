@@ -165,6 +165,14 @@ Subdomain results come from Cert Spotter's certificate-transparency index. They 
 
 Individual module fields vary with the evidence returned by the source. The backend is the source of truth for the response contract.
 
+### `POST /snapshot`
+
+Accepts `{ "scan": <scan_response>, "captured_at": "<optional UTC ISO>" }` and returns a versioned snapshot object with `content_hash`, `normalized`, and `raw`. Snapshots are stored locally in the user's browser (`IndexedDB`) rather than on the backend.
+
+### `POST /compare`
+
+Accepts `{ "first": <snapshot>, "second": <snapshot> }` and runs `backend/analysis/compare.py` locally with zero network requests, returning category states (`unchanged`, `changed`, `partially_comparable`, `unavailable`) and per-field status-aware diffs.
+
 ## Development checks
 
 Run these from `frontend/` before opening a change.

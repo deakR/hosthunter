@@ -9,6 +9,9 @@ import { TechView } from "./modules/TechCard";
 import { CdnView } from "./modules/CdnCard";
 import { EmailView } from "./modules/EmailCard";
 import { SubdomainView } from "./modules/SubdomainCard";
+import { SnapshotView } from "./SnapshotPanel";
+import { createSnapshot } from "../../lib/api";
+import { saveSnapshot } from "../../lib/snapshotStore";
 import { getModuleDirection } from "../../lib/moduleNavigation";
 import { getModuleEvidenceStatus } from "../../lib/evidenceStatus";
 
@@ -23,6 +26,7 @@ const NAV = [
   { id: "technology", label: "Technology" },
   { id: "cdn", label: "CDN" },
   { id: "email", label: "Email Security" },
+  { id: "snapshots", label: "Snapshots" },
 ];
 
 const ERROR_KEYS = { tls: "ssl", email: "email_security" };
@@ -30,11 +34,15 @@ const ERROR_KEYS = { tls: "ssl", email: "email_security" };
 export function Workspace({ data, domain, onHome }) {
   const [active, setActive] = useState("overview");
   const [direction, setDirection] = useState("same");
+  const [savingSnapshot, setSavingSnapshot] = useState(false);
+  const [savedHash, setSavedHash] = useState(null);
+  const [snapshotError, setSnapshotError] = useState(null);
+  const [snapshotRevision, setSnapshotRevision] = useState(0);
   const headingRef = useRef(null);
   const errors = data.errors || {};
 
   const moduleStatusById = Object.fromEntries(
-    NAV.filter((item) => item.id !== "overview").map((item) => [
+    NAV.filter((item) => item.id !== "overview" && item.id !== "snapshots").map((item) => [
       item.id,
       getModuleEvidenceStatus(data, ERROR_KEYS[item.id] || item.id),
     ]),
@@ -49,6 +57,23 @@ export function Workspace({ data, domain, onHome }) {
   const navigateTo = (next) => {
     setDirection(getModuleDirection(active, next));
     setActive(next);
+  };
+
+  const handleSaveSnapshot = async () => {
+    setSavingSnapshot(true);
+    setSnapshotError(null);
+    try {
+      const snapshot = await createSnapshot(data);
+      const saved = await saveSnapshot(snapshot);
+      setSavedHash(String(saved.content_hash || "").slice(0, 12));
+      setSnapshotRevision((rev) => rev + 1);
+      return saved;
+    } catch (err) {
+      setSnapshotError(err?.message || "Failed to save snapshot.");
+      throw err;
+    } finally {
+      setSavingSnapshot(false);
+    }
   };
 
   return (
@@ -87,6 +112,27 @@ export function Workspace({ data, domain, onHome }) {
             <span>Unavailable sources stay explicit.</span>
           </div>
 
+          <div className="mt-4 pt-4 border-t border-[#E2D8CA] dark:border-[#3B2B22]">
+            <button
+              type="button"
+              onClick={() => handleSaveSnapshot().catch(() => {})}
+              disabled={savingSnapshot}
+              className="text-left text-[10px] font-semibold uppercase tracking-[0.08em] text-[#9A603B] dark:text-[#CDBA9E] hover:text-[#2A1D16] dark:hover:text-[#F3EDE3] disabled:opacity-50 transition-colors"
+            >
+              {savingSnapshot ? "Saving snapshot..." : "Save snapshot ↗"}
+            </button>
+            {savedHash && (
+              <div className="mt-1 font-mono text-[10px] text-stone-500 dark:text-stone-400">
+                Saved · {savedHash}
+              </div>
+            )}
+            {snapshotError && (
+              <div className="mt-1 text-[11px] text-[#9A603B] dark:text-[#CDBA9E]">
+                {snapshotError}
+              </div>
+            )}
+          </div>
+
           <button type="button" onClick={onHome} className="results-rail__back">
             ← Back to search
           </button>
@@ -105,6 +151,14 @@ export function Workspace({ data, domain, onHome }) {
             {active === "technology" && <TechView data={data.technology || {}} error={errors.technology} />}
             {active === "cdn" && <CdnView data={data.cdn || {}} error={errors.cdn} />}
             {active === "email" && <EmailView data={data.email_security || data.emailSecurity || {}} error={errors.email_security} />}
+            {active === "snapshots" && (
+              <SnapshotView
+                domain={domain}
+                currentScan={data}
+                refreshToken={snapshotRevision}
+                onSaveSnapshot={handleSaveSnapshot}
+              />
+            )}
           </div>
 
           {/* raw response — disclosure, not card */}

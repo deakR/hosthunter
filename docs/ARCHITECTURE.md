@@ -18,9 +18,9 @@ HostHunter has a React frontend in `frontend/` and a FastAPI backend in `backend
 
 ## Ownership and invariants
 
-- `backend/main.py` owns the `/scan` schema, concurrency limits, the 20-second scan deadline, `scan_meta`, and `module_meta`.
+- `backend/main.py` owns the `/scan`, `/snapshot`, and `/compare` schemas, concurrency limits, the 20-second scan deadline, `scan_meta`, and `module_meta`.
 - `backend/utils/scan_context.py` deduplicates domain resolution and website HTTP fetches across parallel collectors in a single scan.
-- `backend/utils/http_client.py` follows HTTP redirects manually and validates each hop against public IP rules before connecting.
+- `backend/utils/http_client.py` follows HTTP redirects manually, validates each hop against public IP rules, pins the validated IP on the outbound socket, and caps response bodies at `MAX_RESPONSE_BYTES` (2 MiB by default).
 - `backend/modules/` contains the nine independent evidence collectors for DNS, WHOIS, SSL/TLS, IP, Website, Technology, CDN, Email Security, and Subdomains.
 - `backend/analysis/engine.py` owns the deterministic cross-module analysis rules and must not perform network I/O.
 - `backend/analysis/normalize.py` maps raw scan payloads into canonical, status-tagged fields under `infrastructure`.
@@ -29,6 +29,7 @@ HostHunter has a React frontend in `frontend/` and a FastAPI backend in `backend
 - `frontend/src/lib/api.js` owns request transport and the 35-second client timeout.
 - `frontend/src/App.jsx` owns landing, scanning, and results phase transitions.
 - `frontend/src/components/results/` renders returned orientation, module evidence, and raw-response disclosure without inventing backend fields or conclusions.
+- `frontend/src/lib/snapshotStore.js` and `frontend/src/components/results/SnapshotPanel.jsx` persist snapshots locally in browser `IndexedDB` and render `/compare` diffs without server-side history storage.
 
 ## Evidence semantics
 

@@ -6,12 +6,14 @@ test("returns forward when the next module follows the current module", () => {
   assert.equal(getModuleDirection("overview", "dns"), "forward");
   assert.equal(getModuleDirection("dns", "subdomains"), "forward");
   assert.equal(getModuleDirection("website", "email"), "forward");
+  assert.equal(getModuleDirection("email", "snapshots"), "forward");
 });
 
 test("returns backward when the next module precedes the current module", () => {
   assert.equal(getModuleDirection("email", "technology"), "backward");
   assert.equal(getModuleDirection("subdomains", "dns"), "backward");
   assert.equal(getModuleDirection("tls", "overview"), "backward");
+  assert.equal(getModuleDirection("snapshots", "overview"), "backward");
 });
 
 test("returns same for identical or unknown module ids", () => {

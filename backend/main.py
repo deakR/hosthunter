@@ -12,6 +12,7 @@ from modules.technology_module import technology_lookup
 from modules.cdn_module import cdn_lookup
 from modules.email_security_module import email_security_lookup
 from modules.subdomain_module import subdomain_lookup
+from analysis.compare import compare, make_snapshot
 from analysis.engine import build_analysis
 from analysis.normalize import normalize
 from utils.scan_context import ScanContext
@@ -132,6 +133,39 @@ class ScanRequest(BaseModel):
                 if not (char.isalnum() or char == "-"):
                     raise ValueError("Domain contains invalid characters")
 
+        return value
+
+
+class SnapshotRequest(BaseModel):
+    scan: dict
+    captured_at: str | None = None
+
+    @field_validator("scan")
+    @classmethod
+    def validate_scan(cls, value):
+        domain = value.get("domain")
+        if not isinstance(domain, str) or not domain.strip():
+            raise ValueError("Scan payload must include a non-empty string domain")
+        return value
+
+
+class CompareRequest(BaseModel):
+    first: dict
+    second: dict
+
+    @field_validator("first", "second")
+    @classmethod
+    def validate_snapshot(cls, value):
+        domain = value.get("domain")
+        captured_at = value.get("captured_at")
+        normalized = value.get("normalized")
+        categories = normalized.get("categories") if isinstance(normalized, dict) else None
+        if not isinstance(domain, str) or not domain.strip():
+            raise ValueError("Snapshot must include a non-empty string domain")
+        if not isinstance(captured_at, str) or not captured_at.strip():
+            raise ValueError("Snapshot must include a non-empty string captured_at")
+        if not isinstance(categories, dict):
+            raise ValueError("Snapshot must include normalized.categories")
         return value
 
 
@@ -293,3 +327,13 @@ def scan(request : ScanRequest):
         result.setdefault("errors", {})["infrastructure"] = "Normalization unavailable"
 
     return result
+
+
+@app.post("/snapshot")
+def snapshot(request: SnapshotRequest):
+    return make_snapshot(request.scan, captured_at=request.captured_at)
+
+
+@app.post("/compare")
+def compare_snapshots(request: CompareRequest):
+    return compare(request.first, request.second)

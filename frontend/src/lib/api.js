@@ -1,26 +1,31 @@
 const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 const SCAN_TIMEOUT_MS = 35_000;
 
+async function postJson(path, payload, fallbackError, signal) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = data?.detail?.[0]?.msg || data?.detail || data?.message || `${fallbackError} (${res.status})`;
+    const requestError = new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+    requestError.status = res.status;
+    throw requestError;
+  }
+  return data;
+}
+
 export async function scanDomain(domain) {
   if (import.meta.env.DEV) performance.mark("hosthunter:T1-request-sent");
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), SCAN_TIMEOUT_MS);
 
   try {
-    const res = await fetch(`${API_BASE}/scan`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ domain }),
-      signal: controller.signal,
-    });
-    const data = await res.json().catch(() => ({}));
+    const data = await postJson("/scan", { domain }, "Scan failed", controller.signal);
     if (import.meta.env.DEV) performance.mark("hosthunter:T2-response-received");
-    if (!res.ok) {
-      const msg = data?.detail?.[0]?.msg || data?.detail || data?.message || `Scan failed (${res.status})`;
-      const requestError = new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
-      requestError.status = res.status;
-      throw requestError;
-    }
     return data;
   } catch (error) {
     if (error.name === "AbortError") {
@@ -32,4 +37,13 @@ export async function scanDomain(domain) {
   } finally {
     window.clearTimeout(timeoutId);
   }
+}
+
+export async function createSnapshot(scan, capturedAt = null) {
+  const payload = capturedAt ? { scan, captured_at: capturedAt } : { scan };
+  return postJson("/snapshot", payload, "Snapshot creation failed");
+}
+
+export async function compareSnapshots(first, second) {
+  return postJson("/compare", { first, second }, "Snapshot comparison failed");
 }

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTheme } from "../../context/useTheme";
 
-export function Navbar({ onHome, showNewScan }) {
+export function Navbar({ onHome, onSnapshots, showNewScan, snapshotsActive = false }) {
   const { toggle, isDark } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const returnHome = () => {
@@ -15,15 +15,33 @@ export function Navbar({ onHome, showNewScan }) {
     setMenuOpen(false);
     onHome();
   };
+  const openSnapshots = () => {
+    setMenuOpen(false);
+    onSnapshots?.();
+  };
   const toggleMenu = () => setMenuOpen((open) => !open);
   return (
-    <header className={`site-navbar relative sticky top-0 z-40 bg-white/95 dark:bg-[#151311]/95 backdrop-blur-[14px] ${showNewScan ? "" : "site-navbar--landing"}`}>
+    <header className={`site-navbar sticky top-0 z-40 bg-white/95 dark:bg-[#151311]/95 backdrop-blur-[14px] ${showNewScan || snapshotsActive ? "" : "site-navbar--landing"}`}>
       <div className="site-navbar__inner mx-auto max-w-[1360px] px-6 sm:px-8 h-[64px] flex items-center gap-6">
         <button onClick={returnHome} aria-label="Return to HostHunter home" className="site-navbar__brand group">
           <span className="site-navbar__wordmark">HostHunter</span>
         </button>
 
         <div className="site-navbar__actions ml-auto flex items-center gap-4">
+          {onSnapshots && (
+            <button
+              type="button"
+              onClick={openSnapshots}
+              aria-current={snapshotsActive ? "page" : undefined}
+              className={`text-[11px] font-medium uppercase tracking-[0.08em] transition-colors ${
+                snapshotsActive
+                  ? "text-[#9A603B] dark:text-[#CDBA9E]"
+                  : "text-[#655E57] dark:text-[#A89D92] hover:text-[#2A1D16] dark:hover:text-[#F3EDE3]"
+              }`}
+            >
+              Snapshots
+            </button>
+          )}
           <button onClick={toggle} aria-label="Toggle theme" aria-pressed={isDark} className="theme-toggle">
             {isDark ? (
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93 5.64 5.64M18.36 18.36 19.07 19.07M2 12h2M20 12h2M6.34 17.66 5.63 18.37M19.07 4.93 18.36 5.64"/></svg>
@@ -40,6 +58,9 @@ export function Navbar({ onHome, showNewScan }) {
       <div id="site-menu" className={`site-navbar__menu ${menuOpen ? "is-open" : ""}`} aria-hidden={!menuOpen}>
         <div className="site-navbar__menu-inner mx-auto max-w-[1360px] px-6 sm:px-8">
           <button onClick={returnHome} tabIndex={menuOpen ? 0 : -1}>Start a new investigation <span>↗</span></button>
+          {onSnapshots && (
+            <button onClick={openSnapshots} tabIndex={menuOpen ? 0 : -1}>Saved snapshots <span>↗</span></button>
+          )}
           <a href="https://github.com/biren16/hosthunter" target="_blank" rel="noreferrer" tabIndex={menuOpen ? 0 : -1}>GitHub <span>↗</span></a>
         </div>
       </div>
