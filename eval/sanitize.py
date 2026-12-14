@@ -18,7 +18,7 @@ import sys
 
 IP_KEEP = {"address", "version", "is_private", "is_global", "reverse_dns", "enrichment_error"}
 CT_KEEP = {"status", "source", "coverage", "queried_at", "limitation", "apex_observed",
-           "returned_count", "wildcard_count", "truncated", "error"}
+           "returned_count", "wildcard_count", "truncated", "error", "providers", "source_summary"}
 
 
 def sanitize_result(result):

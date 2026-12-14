@@ -44,11 +44,11 @@
 
 ## 8. Passive certificate-transparency subdomain discovery
 
-**Decision.** Collect subdomain evidence from Cert Spotter's certificate-transparency search API as an additive `/scan` module returning normalized certificate-observed names, wildcard state, issuance counts, validity timestamps, provider metadata, and collection limitations.
+**Decision.** Collect subdomain evidence concurrently from Cert Spotter (`certspotter`) and crt.sh (`crtsh`) as additive `/scan` captures returning per-provider status (`providers`), source agreement (`source_summary`), source-tagged hostnames (`sources`), wildcard state, issuance counts, validity timestamps, and collection limitations.
 
-**Why.** Certificate-transparency records add passive hostname evidence without DNS brute forcing or active probing.
+**Why.** Certificate-transparency records add passive hostname evidence without DNS brute forcing or active probing, and tracking each source independently preserves provenance and partial-failure semantics when either provider rate-limits or times out.
 
-**Rejected.** Treating certificate names as live assets, resolving every returned name during the scan, or falling back silently to an undocumented provider.
+**Rejected.** Treating certificate names as live assets, resolving every returned name during the scan, or silently merging names without source attribution.
 
 ## 9. Backend-owned correlation rules
 
