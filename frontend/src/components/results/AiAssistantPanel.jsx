@@ -1,8 +1,54 @@
 import { useState } from "react";
 import { chatEvidence, summarizeEvidence } from "../../lib/api";
+import { parseAiBlocks, parseInlineTokens } from "../../lib/formatAiMessage";
 import { ResultsModuleShell } from "./ResultsModuleShell";
 import { Status } from "../ui/Status";
 import { EmptyNote } from "../ui/Section";
+
+function FormattedInline({ text }) {
+  return parseInlineTokens(text).map((token, idx) => {
+    if (token.type === "code") {
+      return (
+        <code
+          key={idx}
+          className="font-mono text-[11.5px] px-1 py-0.5 border border-[#E2D8CA] dark:border-[#3B2B22] bg-[#FAF6F0] dark:bg-[#1C1816] text-[#2A1D16] dark:text-[#F3EDE3]"
+        >
+          {token.value}
+        </code>
+      );
+    }
+    if (token.type === "bold") {
+      return <strong key={idx} className="font-semibold text-[#2A1D16] dark:text-[#F3EDE3]">{token.value}</strong>;
+    }
+    if (token.type === "italic") {
+      return <em key={idx} className="italic">{token.value}</em>;
+    }
+    return <span key={idx}>{token.value}</span>;
+  });
+}
+
+function FormattedAiBody({ text }) {
+  const blocks = parseAiBlocks(text);
+  return (
+    <div className="space-y-2.5 text-[13px] leading-relaxed text-[#2A1D16] dark:text-[#F3EDE3]">
+      {blocks.map((block, idx) =>
+        block.type === "list" ? (
+          <ul key={idx} className="list-disc pl-5 space-y-1.5">
+            {block.items.map((item, itemIdx) => (
+              <li key={itemIdx}>
+                <FormattedInline text={item} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p key={idx}>
+            <FormattedInline text={block.text} />
+          </p>
+        ),
+      )}
+    </div>
+  );
+}
 
 const KEY_STORAGE = "hosthunter_gemini_session_key";
 
@@ -146,7 +192,7 @@ export function AiAssistantView({ domain, scan, comparison = null }) {
               <div>
                 <div className="results-evidence-label mb-1.5">Key findings</div>
                 <ul className="list-disc pl-5 space-y-1 text-[13px] text-[#2A1D16] dark:text-[#F3EDE3]">
-                  {summary.key_findings.map((item, idx) => <li key={idx}>{item}</li>)}
+                  {summary.key_findings.map((item, idx) => <li key={idx}><FormattedInline text={item} /></li>)}
                 </ul>
               </div>
             )}
@@ -155,7 +201,7 @@ export function AiAssistantView({ domain, scan, comparison = null }) {
               <div>
                 <div className="results-evidence-label mb-1.5">Withheld & partial evidence notes</div>
                 <ul className="list-disc pl-5 space-y-1 text-[13px] text-stone-600 dark:text-stone-400">
-                  {summary.uncertainty_notes.map((item, idx) => <li key={idx}>{item}</li>)}
+                  {summary.uncertainty_notes.map((item, idx) => <li key={idx}><FormattedInline text={item} /></li>)}
                 </ul>
               </div>
             )}
@@ -164,7 +210,7 @@ export function AiAssistantView({ domain, scan, comparison = null }) {
               <div>
                 <div className="results-evidence-label mb-1.5">Follow-up verification steps</div>
                 <ul className="list-disc pl-5 space-y-1 text-[13px] text-stone-600 dark:text-stone-400">
-                  {summary.recommended_checks.map((item, idx) => <li key={idx}>{item}</li>)}
+                  {summary.recommended_checks.map((item, idx) => <li key={idx}><FormattedInline text={item} /></li>)}
                 </ul>
               </div>
             )}
@@ -188,7 +234,11 @@ export function AiAssistantView({ domain, scan, comparison = null }) {
                 <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-stone-500 mb-1">
                   {msg.role === "user" ? "You" : "HostHunter AI"}
                 </div>
-                <div className="whitespace-pre-wrap text-[#2A1D16] dark:text-[#F3EDE3]">{msg.content}</div>
+                {msg.role === "user" ? (
+                  <div className="whitespace-pre-wrap text-[#2A1D16] dark:text-[#F3EDE3]">{msg.content}</div>
+                ) : (
+                  <FormattedAiBody text={msg.content} />
+                )}
               </div>
             ))}
           </div>
